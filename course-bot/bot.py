@@ -49,12 +49,14 @@ load_env(BASE / ".env")
 
 BOT_TOKEN = os.environ.get("BOT_TOKEN", "")
 ADMIN_IDS = {int(x) for x in os.environ.get("ADMIN_IDS", "").replace(" ", "").split(",") if x}
-PAY_URL = os.environ.get("PAY_URL", "https://skillspace.ru/")
+PAY_URL_BASE = os.environ.get("PAY_URL_BASE") or os.environ.get("PAY_URL", "https://skillspace.ru/")
+PAY_URL_PRO = os.environ.get("PAY_URL_PRO") or PAY_URL_BASE
 QUESTION_URL = os.environ.get("QUESTION_URL", "https://t.me/nmorozzzz")
 ADMIN_USERNAME = os.environ.get("ADMIN_USERNAME", "@nmorozzzz")
 POLICY_URL = os.environ.get("POLICY_URL", "https://example.com/policy")
 CONSENT_URL = os.environ.get("CONSENT_URL", "https://example.com/consent")
-PRICE = os.environ.get("PRICE", "4 990")
+PRICE_BASE = os.environ.get("PRICE_BASE") or os.environ.get("PRICE", "4 990")
+PRICE_PRO = os.environ.get("PRICE_PRO") or "—"
 PROMO_CODE = os.environ.get("PROMO_CODE", "6SEKUND")
 PROMO_DISCOUNT = os.environ.get("PROMO_DISCOUNT", "10%")
 PROMO_HOURS = int(os.environ.get("PROMO_HOURS", "48"))
@@ -107,7 +109,11 @@ def render(text: str, user=None) -> str:
     values = {
         "name": name,
         "niche_who": niche_who,
-        "price": PRICE,
+        "price": PRICE_BASE,
+        "price_base": PRICE_BASE,
+        "price_pro": PRICE_PRO,
+        "tariff_base": content["tariffs"]["base"],
+        "tariff_pro": content["tariffs"]["pro"],
         "promo_code": PROMO_CODE,
         "promo_discount": PROMO_DISCOUNT,
         "promo_until": promo_until,
@@ -128,7 +134,8 @@ def keyboard(kinds: list[str]) -> InlineKeyboardMarkup | None:
     rows = []
     for kind in kinds:
         if kind == "pay":
-            rows.append([InlineKeyboardButton(text=labels["pay"], url=PAY_URL)])
+            rows.append([InlineKeyboardButton(text=render(labels["pay_base"]), url=PAY_URL_BASE)])
+            rows.append([InlineKeyboardButton(text=render(labels["pay_pro"]), url=PAY_URL_PRO)])
         elif kind == "question":
             rows.append([InlineKeyboardButton(text=labels["question"], url=QUESTION_URL)])
         elif kind == "bought":

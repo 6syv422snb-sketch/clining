@@ -52,7 +52,8 @@ nano .env
 |---|---|
 | `BOT_TOKEN` | токен от BotFather |
 | `ADMIN_IDS` | ваш Telegram ID (узнать у [@userinfobot](https://t.me/userinfobot)); несколько — через запятую |
-| `PAY_URL` | ссылка на страницу оплаты курса в Skillspace |
+| `PAY_URL_BASE`, `PAY_URL_PRO` | ссылки на оплату двух тарифов в Skillspace |
+| `PRICE_BASE`, `PRICE_PRO` | цены тарифов |
 | `POLICY_URL`, `CONSENT_URL` | ссылки на опубликованные политику и согласие |
 | `PROMO_CODE`, `PROMO_DISCOUNT` | промокод (создайте такой же в Skillspace) и размер скидки |
 
