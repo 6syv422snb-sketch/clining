@@ -304,10 +304,16 @@ async def on_clients(cb: CallbackQuery) -> None:
     if reply:
         await cb.message.answer(render(reply, user))
     if first_time and content.sequence:
-        await storage.update(
-            cb.from_user.id,
-            next_at=time.time() + int(content.sequence[0]["delay_minutes"]) * 60,
-        )
+        if int(content.sequence[0]["delay_minutes"]) <= 0:
+            # delay_minutes: 0 — первое сообщение прогрева приходит сразу
+            await asyncio.sleep(1.5)
+            await send_step(cb.bot, await storage.get(cb.from_user.id), 0)
+            await storage.update(cb.from_user.id, step=0, next_at=schedule_after(0))
+        else:
+            await storage.update(
+                cb.from_user.id,
+                next_at=time.time() + int(content.sequence[0]["delay_minutes"]) * 60,
+            )
     if first_time:
         user = await storage.get(cb.from_user.id)
         await notify_admins(cb.bot, lead_card(user, "🎁 Новый подписчик"))
