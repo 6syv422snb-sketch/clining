@@ -1,0 +1,422 @@
+"""Telegram-бот воронки курса «Система записи · Метод «6 секунд»».
+
+Запуск: python bot.py  (настройки — в файле .env, тексты — в content.yaml)
+"""
+
+import asyncio
+import html
+import logging
+import os
+import time
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+import yaml
+from aiogram import Bot, Dispatcher, F, Router
+from aiogram.client.default import DefaultBotProperties
+from aiogram.enums import ParseMode
+from aiogram.exceptions import TelegramBadRequest, TelegramForbiddenError, TelegramRetryAfter
+from aiogram.filters import Command, CommandObject, CommandStart
+from aiogram.types import (
+    BotCommand,
+    CallbackQuery,
+    FSInputFile,
+    InlineKeyboardButton,
+    InlineKeyboardMarkup,
+    Message,
+)
+
+from storage import Storage
+
+BASE = Path(__file__).resolve().parent
+log = logging.getLogger("course-bot")
+
+
+# ---------------------------------------------------------------- настройки
+def load_env(path: Path) -> None:
+    """Простой загрузчик .env без внешних зависимостей."""
+    if not path.exists():
+        return
+    for line in path.read_text(encoding="utf-8").splitlines():
+        line = line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, value = line.split("=", 1)
+        os.environ.setdefault(key.strip(), value.strip().strip('"').strip("'"))
+
+
+load_env(BASE / ".env")
+
+BOT_TOKEN = os.environ.get("BOT_TOKEN", "")
+ADMIN_IDS = {int(x) for x in os.environ.get("ADMIN_IDS", "").replace(" ", "").split(",") if x}
+PAY_URL = os.environ.get("PAY_URL", "https://skillspace.ru/")
+QUESTION_URL = os.environ.get("QUESTION_URL", "https://t.me/nmorozzzz")
+ADMIN_USERNAME = os.environ.get("ADMIN_USERNAME", "@nmorozzzz")
+POLICY_URL = os.environ.get("POLICY_URL", "https://example.com/policy")
+CONSENT_URL = os.environ.get("CONSENT_URL", "https://example.com/consent")
+PRICE = os.environ.get("PRICE", "4 990")
+PROMO_CODE = os.environ.get("PROMO_CODE", "6SEKUND")
+PROMO_DISCOUNT = os.environ.get("PROMO_DISCOUNT", "10%")
+PROMO_HOURS = int(os.environ.get("PROMO_HOURS", "48"))
+TZ_OFFSET = int(os.environ.get("TZ_OFFSET_HOURS", "3"))  # Москва = +3
+DB_PATH = os.environ.get("DB_PATH", str(BASE / "data" / "bot.db"))
+GIFT_FILE = BASE / "media" / os.environ.get("GIFT_FILE", "gift_6_sekund.pdf")
+TICK_SECONDS = int(os.environ.get("TICK_SECONDS", "30"))
+
+TZ = timezone(timedelta(hours=TZ_OFFSET))
+
+
+class Content:
+    def __init__(self, path: Path):
+        self.path = path
+        self.reload()
+
+    def reload(self) -> None:
+        with open(self.path, encoding="utf-8") as f:
+            self.data = yaml.safe_load(f)
+        self.sequence = self.data["sequence"]
+
+    def __getitem__(self, key):
+        return self.data[key]
+
+
+content = Content(BASE / "content.yaml")
+storage = Storage(DB_PATH)
+router = Router()
+
+
+# ---------------------------------------------------------------- помощники
+def fmt_time(ts: float) -> str:
+    dt = datetime.fromtimestamp(ts, TZ)
+    months = ["января", "февраля", "марта", "апреля", "мая", "июня", "июля",
+              "августа", "сентября", "октября", "ноября", "декабря"]
+    return f"{dt.day} {months[dt.month - 1]}, {dt:%H:%M} (мск)" if TZ_OFFSET == 3 else f"{dt:%d.%m %H:%M}"
+
+
+def render(text: str, user=None) -> str:
+    niche_who = "специалиста"
+    name = "привет"
+    promo_until = ""
+    if user is not None:
+        name = html.escape(user["first_name"] or "") or "привет"
+        opts = content["quiz_niche"]["options"]
+        if user["niche"] in opts:
+            niche_who = opts[user["niche"]]["who"]
+        if user["promo_until"]:
+            promo_until = fmt_time(user["promo_until"])
+    values = {
+        "name": name,
+        "niche_who": niche_who,
+        "price": PRICE,
+        "promo_code": PROMO_CODE,
+        "promo_discount": PROMO_DISCOUNT,
+        "promo_until": promo_until,
+        "admin": ADMIN_USERNAME,
+        "policy_url": POLICY_URL,
+        "consent_url": CONSENT_URL,
+    }
+    out = text
+    for k, v in values.items():
+        out = out.replace("{" + k + "}", str(v))
+    return out.strip()
+
+
+def keyboard(kinds: list[str]) -> InlineKeyboardMarkup | None:
+    if not kinds:
+        return None
+    labels = content["buttons"]
+    rows = []
+    for kind in kinds:
+        if kind == "pay":
+            rows.append([InlineKeyboardButton(text=labels["pay"], url=PAY_URL)])
+        elif kind == "question":
+            rows.append([InlineKeyboardButton(text=labels["question"], url=QUESTION_URL)])
+        elif kind == "bought":
+            rows.append([InlineKeyboardButton(text=labels["bought"], callback_data="bought")])
+        elif kind == "done":
+            rows.append([InlineKeyboardButton(text=labels["done"], callback_data="done")])
+    return InlineKeyboardMarkup(inline_keyboard=rows)
+
+
+def promo_active(user) -> bool:
+    return bool(user and user["promo_until"] and user["promo_until"] > time.time())
+
+
+async def send_step(bot: Bot, user, index: int) -> None:
+    """Отправить сообщение прогрева № index."""
+    step = content.sequence[index]
+    if step.get("starts_promo") and not user["promo_until"]:
+        await storage.update(user["id"], promo_until=time.time() + PROMO_HOURS * 3600)
+        user = await storage.get(user["id"])
+    text = render(step["text"], user)
+    # Если промокод уже истёк, строки с ним не показываем
+    if not promo_active(user):
+        text = "\n".join(l for l in text.splitlines() if PROMO_CODE not in l).strip()
+    kb = keyboard(step.get("buttons", []))
+    image = step.get("image")
+    image_path = BASE / "media" / image if image else None
+    if image_path and image_path.exists() and len(text) <= 1024:
+        await bot.send_photo(user["id"], FSInputFile(image_path), caption=text, reply_markup=kb)
+    else:
+        if image_path and image_path.exists():
+            await bot.send_photo(user["id"], FSInputFile(image_path))
+        await bot.send_message(user["id"], text, reply_markup=kb, disable_web_page_preview=True)
+
+
+def schedule_after(index: int) -> float | None:
+    """Время отправки сообщения, следующего за index."""
+    nxt = index + 1
+    if nxt >= len(content.sequence):
+        return None
+    return time.time() + int(content.sequence[nxt]["delay_minutes"]) * 60
+
+
+# ---------------------------------------------------------------- сценарий
+@router.message(CommandStart())
+async def cmd_start(message: Message, command: CommandObject) -> None:
+    u = message.from_user
+    await storage.upsert_start(u.id, u.username, u.first_name, (command.args or "")[:64] or None)
+    user = await storage.get(u.id)
+    if user["stopped"]:
+        await storage.update(u.id, stopped=0)
+    if user["pd_consent_at"]:
+        # Уже проходил воронку — просто повторно отдаём подарок
+        await send_gift(message.bot, u.id)
+        return
+    kb = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text=content["consent"]["button"], callback_data="pd_yes")]])
+    await message.answer(render(content["consent"]["text"], user), reply_markup=kb, disable_web_page_preview=True)
+
+
+@router.callback_query(F.data == "pd_yes")
+async def on_pd_consent(cb: CallbackQuery) -> None:
+    await storage.update(cb.from_user.id, pd_consent_at=time.time())
+    await cb.message.edit_reply_markup(reply_markup=None)
+    c = content["ads_consent"]
+    kb = InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text=c["button_yes"], callback_data="ads_yes")],
+        [InlineKeyboardButton(text=c["button_no"], callback_data="ads_no")],
+    ])
+    await cb.message.answer(render(c["text"]), reply_markup=kb)
+    await cb.answer()
+
+
+async def send_gift(bot: Bot, user_id: int) -> None:
+    caption = render(content["gift"]["caption"])
+    if GIFT_FILE.exists():
+        await bot.send_document(user_id, FSInputFile(GIFT_FILE), caption=caption)
+    else:
+        log.warning("Файл подарка не найден: %s", GIFT_FILE)
+        await bot.send_message(user_id, caption)
+
+
+@router.callback_query(F.data.in_({"ads_yes", "ads_no"}))
+async def on_ads_consent(cb: CallbackQuery) -> None:
+    yes = cb.data == "ads_yes"
+    await storage.update(cb.from_user.id, ads_consent=1 if yes else 0, ads_consent_at=time.time())
+    await cb.message.edit_reply_markup(reply_markup=None)
+    await send_gift(cb.bot, cb.from_user.id)
+    if yes:
+        opts = content["quiz_niche"]["options"]
+        kb = InlineKeyboardMarkup(inline_keyboard=[
+            [InlineKeyboardButton(text=v["label"], callback_data=f"niche:{k}")] for k, v in opts.items()
+        ])
+        await cb.message.answer(render(content["quiz_niche"]["text"]), reply_markup=kb)
+    else:
+        await cb.message.answer(render(content["quiz_done"]["no_ads"]))
+    await cb.answer()
+
+
+@router.callback_query(F.data.startswith("niche:"))
+async def on_niche(cb: CallbackQuery) -> None:
+    niche = cb.data.split(":", 1)[1]
+    await storage.update(cb.from_user.id, niche=niche)
+    await cb.message.edit_reply_markup(reply_markup=None)
+    opts = content["quiz_clients"]["options"]
+    kb = InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text=v, callback_data=f"clients:{k}")] for k, v in opts.items()
+    ])
+    await cb.message.answer(render(content["quiz_clients"]["text"]), reply_markup=kb)
+    await cb.answer()
+
+
+@router.callback_query(F.data.startswith("clients:"))
+async def on_clients(cb: CallbackQuery) -> None:
+    clients = cb.data.split(":", 1)[1]
+    user = await storage.get(cb.from_user.id)
+    first_time = user["step"] == -1 and user["next_at"] is None
+    await storage.update(cb.from_user.id, clients=clients)
+    await cb.message.edit_reply_markup(reply_markup=None)
+    reply = content["quiz_done"].get(clients) or ""
+    if reply:
+        await cb.message.answer(render(reply, user))
+    if first_time and content.sequence:
+        await storage.update(
+            cb.from_user.id,
+            next_at=time.time() + int(content.sequence[0]["delay_minutes"]) * 60,
+        )
+    await cb.answer()
+
+
+@router.callback_query(F.data == "bought")
+async def on_bought(cb: CallbackQuery) -> None:
+    await storage.update(cb.from_user.id, bought=1, next_at=None)
+    await cb.message.answer(render(content["bought_reply"]))
+    await cb.answer("🤍")
+
+
+@router.callback_query(F.data == "done")
+async def on_done(cb: CallbackQuery) -> None:
+    await storage.update(cb.from_user.id, done_lesson=1)
+    await cb.message.edit_reply_markup(reply_markup=None)
+    await cb.message.answer(render(content["done_reply"]))
+    await cb.answer()
+
+
+@router.message(Command("course"))
+async def cmd_course(message: Message) -> None:
+    user = await storage.get(message.from_user.id)
+    await message.answer(render(content["course_command"], user), reply_markup=keyboard(["pay", "question"]))
+
+
+@router.message(Command("stop"))
+async def cmd_stop(message: Message) -> None:
+    await storage.update(message.from_user.id, stopped=1, next_at=None)
+    await message.answer(render(content["stop_reply"]))
+
+
+@router.message(Command("delete_me"))
+async def cmd_delete(message: Message) -> None:
+    await storage.delete(message.from_user.id)
+    await message.answer(render(content["delete_reply"]))
+
+
+@router.message(Command("help"))
+async def cmd_help(message: Message) -> None:
+    await message.answer(render(content["help"]))
+
+
+# ---------------------------------------------------------------- админка
+def is_admin(message: Message) -> bool:
+    return message.from_user.id in ADMIN_IDS
+
+
+@router.message(Command("stats"), F.func(is_admin))
+async def cmd_stats(message: Message) -> None:
+    s = await storage.stats()
+    lines = ["<b>Статистика бота</b>", ""] + [f"{k}: <b>{v}</b>" for k, v in s.items()]
+    niche_labels = {k: v["label"] for k, v in content["quiz_niche"]["options"].items()}
+    client_labels = content["quiz_clients"]["options"]
+    lines += ["", "<b>Кто приходит:</b>"]
+    lines += [f"{niche_labels.get(k, k)}: {n}" for k, n in await storage.group_counts("niche")]
+    lines += ["", "<b>Клиентов из Instagram:</b>"]
+    lines += [f"{client_labels.get(k, k)}: {n}" for k, n in await storage.group_counts("clients")]
+    lines += ["", "<b>Источники (ссылка ?start=...):</b>"]
+    lines += [f"{html.escape(str(k))}: {n}" for k, n in await storage.group_counts("source")]
+    await message.answer("\n".join(lines))
+
+
+@router.message(Command("reload"), F.func(is_admin))
+async def cmd_reload(message: Message) -> None:
+    try:
+        content.reload()
+    except Exception as e:  # noqa: BLE001
+        await message.answer(f"Ошибка в content.yaml, тексты не обновлены:\n<code>{html.escape(str(e))}</code>")
+        return
+    await message.answer(f"Тексты обновлены. Сообщений в прогреве: {len(content.sequence)}")
+
+
+@router.message(Command("broadcast"), F.func(is_admin))
+async def cmd_broadcast(message: Message) -> None:
+    src = message.reply_to_message
+    if not src:
+        await message.answer(
+            "Как сделать рассылку:\n1. Отправьте боту сообщение (текст, фото, видео).\n"
+            "2. Ответьте на него командой /broadcast.\n\nСообщение получат все, кто согласился на рассылку."
+        )
+        return
+    ids = await storage.broadcast_targets()
+    await message.answer(f"Начинаю рассылку на {len(ids)} человек…")
+    sent = failed = 0
+    for uid in ids:
+        try:
+            await message.bot.copy_message(uid, src.chat.id, src.message_id)
+            sent += 1
+        except TelegramRetryAfter as e:
+            await asyncio.sleep(e.retry_after)
+            continue
+        except TelegramForbiddenError:
+            await storage.update(uid, blocked=1)
+            failed += 1
+        except TelegramBadRequest:
+            failed += 1
+        await asyncio.sleep(0.05)
+    await message.answer(f"Рассылка завершена. Доставлено: {sent}, не доставлено: {failed}.")
+
+
+@router.message(Command("test_sequence"), F.func(is_admin))
+async def cmd_test_sequence(message: Message) -> None:
+    """Прислать админу все сообщения прогрева подряд — для проверки текстов."""
+    user = await storage.get(message.from_user.id)
+    if not user:
+        await message.answer("Сначала нажмите /start.")
+        return
+    fake = dict(user)
+    fake["promo_until"] = time.time() + PROMO_HOURS * 3600
+    for i, step in enumerate(content.sequence):
+        await message.answer(f"— сообщение {i + 1}: <b>{step['key']}</b>, через {step['delay_minutes']} мин —")
+        text = render(step["text"], fake)
+        await message.answer(text, reply_markup=keyboard(step.get("buttons", [])), disable_web_page_preview=True)
+        await asyncio.sleep(0.3)
+
+
+# ---------------------------------------------------------------- планировщик
+async def scheduler(bot: Bot) -> None:
+    while True:
+        try:
+            for user in await storage.due(time.time()):
+                index = user["step"] + 1
+                if index >= len(content.sequence):
+                    await storage.update(user["id"], next_at=None)
+                    continue
+                try:
+                    await send_step(bot, user, index)
+                except TelegramForbiddenError:
+                    await storage.update(user["id"], blocked=1, next_at=None)
+                    continue
+                except TelegramRetryAfter as e:
+                    await asyncio.sleep(e.retry_after)
+                    continue
+                except TelegramBadRequest as e:
+                    log.error("Не удалось отправить шаг %s пользователю %s: %s", index, user["id"], e)
+                await storage.update(user["id"], step=index, next_at=schedule_after(index))
+                await asyncio.sleep(0.05)
+        except Exception:  # noqa: BLE001
+            log.exception("Ошибка в планировщике")
+        await asyncio.sleep(TICK_SECONDS)
+
+
+async def main() -> None:
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+    if not BOT_TOKEN:
+        raise SystemExit("Не задан BOT_TOKEN. Заполните файл .env (см. README).")
+    Path(DB_PATH).parent.mkdir(parents=True, exist_ok=True)
+    await storage.open()
+    bot = Bot(BOT_TOKEN, default=DefaultBotProperties(parse_mode=ParseMode.HTML))
+    dp = Dispatcher()
+    dp.include_router(router)
+    await bot.set_my_commands([
+        BotCommand(command="start", description="Начать и получить подарок"),
+        BotCommand(command="course", description="О курсе и оплата"),
+        BotCommand(command="stop", description="Не присылать сообщения"),
+        BotCommand(command="delete_me", description="Удалить мои данные"),
+    ])
+    task = asyncio.create_task(scheduler(bot))
+    try:
+        await dp.start_polling(bot)
+    finally:
+        task.cancel()
+        await storage.close()
+
+
+if __name__ == "__main__":
+    asyncio.run(main())
