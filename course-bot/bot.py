@@ -65,6 +65,7 @@ TZ_OFFSET = int(os.environ.get("TZ_OFFSET_HOURS", "3"))  # Москва = +3
 DB_PATH = os.environ.get("DB_PATH", str(BASE / "data" / "bot.db"))
 GIFT_FILE = BASE / "media" / os.environ.get("GIFT_FILE", "gift_6_sekund.pdf")
 TICK_SECONDS = int(os.environ.get("TICK_SECONDS", "30"))
+NOTIFY = os.environ.get("NOTIFY", "1") not in ("0", "no", "false", "")
 
 TZ = timezone(timedelta(hours=TZ_OFFSET))
 
@@ -189,6 +190,39 @@ def schedule_after(index: int) -> float | None:
     return time.time() + int(content.sequence[nxt]["delay_minutes"]) * 60
 
 
+async def notify_admins(bot: Bot, text: str) -> None:
+    """Уведомление админам: новая заявка, «Я уже купила», вопрос в бот."""
+    if not NOTIFY:
+        return
+    for admin_id in ADMIN_IDS:
+        try:
+            await bot.send_message(admin_id, text, disable_web_page_preview=True)
+        except Exception as e:  # админ не нажал /start или заблокировал бота
+            log.warning("Не удалось уведомить админа %s: %s", admin_id, e)
+
+
+def who(user) -> str:
+    name = html.escape(user["first_name"] or "без имени")
+    link = f'<a href="tg://user?id={user["id"]}">{name}</a>'
+    if user["username"]:
+        link += f" (@{html.escape(user['username'])})"
+    return link
+
+
+def lead_card(user, title: str) -> str:
+    niche = content["quiz_niche"]["options"].get(user["niche"] or "", {}).get("label", "—")
+    clients = content["quiz_clients"]["options"].get(user["clients"] or "", "—")
+    return (
+        f"{title}\n\n"
+        f"👤 {who(user)}\n"
+        f"Кто: {html.escape(str(niche))}\n"
+        f"Клиентов из Instagram: {html.escape(str(clients))}\n"
+        f"Источник: {html.escape(user['source'] or '—')}\n"
+        f"Рассылка: {'да' if user['ads_consent'] else 'нет'}\n"
+        f"#id{user['id']}"
+    )
+
+
 # ---------------------------------------------------------------- сценарий
 @router.message(CommandStart())
 async def cmd_start(message: Message, command: CommandObject) -> None:
@@ -241,6 +275,8 @@ async def on_ads_consent(cb: CallbackQuery) -> None:
         await cb.message.answer(render(content["quiz_niche"]["text"]), reply_markup=kb)
     else:
         await cb.message.answer(render(content["quiz_done"]["no_ads"]))
+        user = await storage.get(cb.from_user.id)
+        await notify_admins(cb.bot, lead_card(user, "🎁 Новый подписчик (без рассылки)"))
     await cb.answer()
 
 
@@ -272,13 +308,20 @@ async def on_clients(cb: CallbackQuery) -> None:
             cb.from_user.id,
             next_at=time.time() + int(content.sequence[0]["delay_minutes"]) * 60,
         )
+    if first_time:
+        user = await storage.get(cb.from_user.id)
+        await notify_admins(cb.bot, lead_card(user, "🎁 Новый подписчик"))
     await cb.answer()
 
 
 @router.callback_query(F.data == "bought")
 async def on_bought(cb: CallbackQuery) -> None:
+    user = await storage.get(cb.from_user.id)
+    already = user and user["bought"]
     await storage.update(cb.from_user.id, bought=1, next_at=None)
     await cb.message.answer(render(content["bought_reply"]))
+    if user and not already:
+        await notify_admins(cb.bot, lead_card(user, "💰 Нажал(а) «Я уже купила»\nПроверьте оплату в Skillspace."))
     await cb.answer("🤍")
 
 
@@ -385,6 +428,36 @@ async def cmd_test_sequence(message: Message) -> None:
         text = render(step["text"], fake)
         await message.answer(text, reply_markup=keyboard(step.get("buttons", [])), disable_web_page_preview=True)
         await asyncio.sleep(0.3)
+
+
+# ---------------------------------------------------------------- переписка
+@router.message(F.func(is_admin), F.reply_to_message)
+async def admin_reply(message: Message) -> None:
+    """Админ отвечает (Reply) на уведомление — ответ уходит человеку от имени бота."""
+    src = message.reply_to_message.text or message.reply_to_message.caption or ""
+    m = re.search(r"#id(\d+)", src)
+    if not m:
+        return
+    try:
+        await message.bot.copy_message(int(m.group(1)), message.chat.id, message.message_id)
+        await message.answer("✅ Отправлено")
+    except Exception as e:
+        await message.answer(f"Не удалось отправить: {html.escape(str(e))}")
+
+
+@router.message(~F.func(is_admin), F.text, ~F.text.startswith("/"))
+async def user_text(message: Message) -> None:
+    """Человек написал боту что-то своё — пересылаем админам."""
+    user = await storage.get(message.from_user.id)
+    if not user:
+        await storage.upsert_start(message.from_user.id, message.from_user.username, message.from_user.first_name, None)
+        user = await storage.get(message.from_user.id)
+    await notify_admins(
+        message.bot,
+        f"💬 Сообщение в боте\n\n👤 {who(user)}\n\n{html.escape(message.text)}\n\n"
+        f"<i>Ответьте на это сообщение (Reply) — бот перешлёт ответ.</i>\n#id{user['id']}",
+    )
+    await message.answer(render(content.data.get("question_received") or "Спасибо! Передала Анастасии, ответим здесь 🤍"))
 
 
 # ---------------------------------------------------------------- планировщик
