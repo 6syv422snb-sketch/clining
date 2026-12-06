@@ -42,9 +42,17 @@ Telegram-бот воронки: согласие на обработку дан�
 bash <(curl -fsSL https://raw.githubusercontent.com/6syv422snb-sketch/clining/claude/pensive-ramanujan-ujvk5m/course-bot/setup.sh)
 ```
 
-Скрипт установит Docker, скачает бота в `/opt/clining`, спросит токен и ссылки и запустит бота. Чтобы поменять настройки, запустите ту же команду ещё раз.
+Скрипт поставит Python, скачает бота в `/opt/clining`, спросит токен и ссылки и запустит бота как системную службу `coursebot` (сама перезапускается после сбоев и перезагрузки сервера). Docker не нужен: из России Docker Hub часто недоступен. Чтобы поменять настройки или обновить бота, запустите ту же команду ещё раз.
 
-**Вручную:**
+Управление ботом на сервере:
+
+```bash
+systemctl restart coursebot      # перезапуск после правки .env
+journalctl -u coursebot -n 50    # последние строки лога
+nano /opt/clining/course-bot/content.yaml   # тексты; потом /reload в боте
+```
+
+**Вручную через Docker** (если Docker Hub доступен):
 
 Подключитесь к серверу по SSH и выполните. Если репозиторий приватный, git попросит логин GitHub и вместо пароля — токен доступа (GitHub → Settings → Developer settings → Personal access tokens).
 
