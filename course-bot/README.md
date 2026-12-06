@@ -36,11 +36,11 @@ Telegram-бот воронки: согласие на обработку дан�
 
 ### 3. Установить и запустить
 
-Подключитесь к серверу по SSH и выполните:
+Подключитесь к серверу по SSH и выполните. Если репозиторий приватный, git попросит логин GitHub и вместо пароля — токен доступа (GitHub → Settings → Developer settings → Personal access tokens).
 
 ```bash
 apt update && apt install -y docker.io docker-compose-v2 git
-git clone https://github.com/6syv422snb-sketch/clining.git
+git clone -b claude/pensive-ramanujan-ujvk5m https://github.com/6syv422snb-sketch/clining.git
 cd clining/course-bot
 cp .env.example .env
 nano .env
