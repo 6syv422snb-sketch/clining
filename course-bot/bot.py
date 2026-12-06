@@ -5,6 +5,7 @@
 
 import asyncio
 import html
+import re
 import logging
 import os
 import time
@@ -124,7 +125,13 @@ def render(text: str, user=None) -> str:
     out = text
     for k, v in values.items():
         out = out.replace("{" + k + "}", str(v))
-    return out.strip()
+    out = out.strip()
+    # Сноска про Meta: ставится автоматически, если в тексте есть Instagram/Facebook
+    note = content.data.get("meta_note")
+    if note and re.search(r"Instagram|Facebook|Инстаграм", out) and note.strip() not in out:
+        out = re.sub(r"(Instagram|Facebook|Инстаграм)(?!\*)", r"\1*", out, count=1)
+        out += "\n\n<i>" + note.strip() + "</i>"
+    return out
 
 
 def keyboard(kinds: list[str]) -> InlineKeyboardMarkup | None:
