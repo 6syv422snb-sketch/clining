@@ -12,7 +12,7 @@ Telegram-бот воронки: согласие на обработку дан�
 - Кнопка «Я уже купила» останавливает продающие сообщения.
 - Команды для участниц: `/course`, `/stop`, `/delete_me`, `/help`.
 - Команды для админа: `/stats`, `/broadcast`, `/reload`, `/test_sequence`.
-- Ссылка с меткой источника: `https://t.me/ИМЯ_БОТА?start=reels` — в `/stats` видно, откуда пришли люди (reels, taplink, stories…).
+- Ссылка с меткой источника: `https://t.me/sistema_zapisi_bot?start=reels` — в `/stats` видно, откуда пришли люди (reels, taplink, stories…).
 
 ## Как поменять тексты
 
@@ -26,7 +26,7 @@ Telegram-бот воронки: согласие на обработку дан�
 
 ### 1. Создать бота
 
-1. Откройте [@BotFather](https://t.me/BotFather) → `/newbot` → придумайте имя и ник (например `sistema_zapisi_bot`).
+1. Откройте [@BotFather](https://t.me/BotFather) → `/newbot` → придумайте имя и ник (уже создан: `@sistema_zapisi_bot`).
 2. Скопируйте токен вида `123456:ABC-...`.
 3. Там же: `/setuserpic` — поставьте аватарку, `/setdescription` — короткое описание.
 
