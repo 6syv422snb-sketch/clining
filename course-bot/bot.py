@@ -54,8 +54,8 @@ PAY_URL_BASE = os.environ.get("PAY_URL_BASE") or os.environ.get("PAY_URL", "http
 PAY_URL_PRO = os.environ.get("PAY_URL_PRO") or PAY_URL_BASE
 QUESTION_URL = os.environ.get("QUESTION_URL", "https://t.me/nmorozzzz")
 ADMIN_USERNAME = os.environ.get("ADMIN_USERNAME", "@nmorozzzz")
-POLICY_URL = os.environ.get("POLICY_URL", "https://example.com/policy")
-CONSENT_URL = os.environ.get("CONSENT_URL", "https://example.com/consent")
+POLICY_URL = os.environ.get("POLICY_URL", "")
+CONSENT_URL = os.environ.get("CONSENT_URL", "")
 PRICE_BASE = os.environ.get("PRICE_BASE") or os.environ.get("PRICE", "4 990")
 PRICE_PRO = os.environ.get("PRICE_PRO") or "—"
 PROMO_CODE = os.environ.get("PROMO_CODE", "6SEKUND")
@@ -123,6 +123,10 @@ def render(text: str, user=None) -> str:
         "consent_url": CONSENT_URL,
     }
     out = text
+    # Пока документы не опубликованы, строки со ссылками на них не показываем
+    for key, url in (("policy_url", POLICY_URL), ("consent_url", CONSENT_URL)):
+        if not url:
+            out = "\n".join(l for l in out.split("\n") if "{" + key + "}" not in l)
     for k, v in values.items():
         out = out.replace("{" + k + "}", str(v))
     out = out.strip()
