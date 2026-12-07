@@ -139,7 +139,7 @@ def render(text: str, user=None) -> str:
     return out
 
 
-def keyboard(kinds: list[str]) -> InlineKeyboardMarkup | None:
+def keyboard(kinds: list[str], index: int | None = None) -> InlineKeyboardMarkup | None:
     if not kinds:
         return None
     labels = content["buttons"]
@@ -154,6 +154,8 @@ def keyboard(kinds: list[str]) -> InlineKeyboardMarkup | None:
             rows.append([InlineKeyboardButton(text=labels["bought"], callback_data="bought")])
         elif kind == "done":
             rows.append([InlineKeyboardButton(text=labels["done"], callback_data="done")])
+        elif kind == "next" and index is not None:
+            rows.append([InlineKeyboardButton(text=labels["next"], callback_data=f"next:{index}")])
     return InlineKeyboardMarkup(inline_keyboard=rows)
 
 
@@ -171,7 +173,7 @@ async def send_step(bot: Bot, user, index: int) -> None:
     # Если промокод уже истёк, строки с ним не показываем
     if not promo_active(user):
         text = "\n".join(l for l in text.splitlines() if PROMO_CODE not in l).strip()
-    kb = keyboard(step.get("buttons", []))
+    kb = keyboard(step.get("buttons", []), index)
     image = step.get("image")
     image_path = BASE / "media" / image if image else None
     if image_path and image_path.exists() and len(text) <= 1024:
@@ -232,8 +234,13 @@ async def cmd_start(message: Message, command: CommandObject) -> None:
     if user["stopped"]:
         await storage.update(u.id, stopped=0)
     if user["pd_consent_at"]:
-        # Уже проходил воронку — просто повторно отдаём подарок
+        # Уже давал согласие: продолжаем с того места, где человек остановился
+        if user["ads_consent"] is None:
+            await ask_ads_consent(message)
+            return
         await send_gift(message.bot, u.id)
+        if user["ads_consent"] and not user["clients"]:
+            await ask_niche(message)
         return
     kb = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text=content["consent"]["button"], callback_data="pd_yes")]])
     await message.answer(render(content["consent"]["text"], user), reply_markup=kb, disable_web_page_preview=True)
@@ -243,13 +250,25 @@ async def cmd_start(message: Message, command: CommandObject) -> None:
 async def on_pd_consent(cb: CallbackQuery) -> None:
     await storage.update(cb.from_user.id, pd_consent_at=time.time())
     await cb.message.edit_reply_markup(reply_markup=None)
+    await ask_ads_consent(cb.message)
+    await cb.answer()
+
+
+async def ask_ads_consent(message: Message) -> None:
     c = content["ads_consent"]
     kb = InlineKeyboardMarkup(inline_keyboard=[
         [InlineKeyboardButton(text=c["button_yes"], callback_data="ads_yes")],
         [InlineKeyboardButton(text=c["button_no"], callback_data="ads_no")],
     ])
-    await cb.message.answer(render(c["text"]), reply_markup=kb)
-    await cb.answer()
+    await message.answer(render(c["text"]), reply_markup=kb)
+
+
+async def ask_niche(message: Message) -> None:
+    opts = content["quiz_niche"]["options"]
+    kb = InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text=v["label"], callback_data=f"niche:{k}")] for k, v in opts.items()
+    ])
+    await message.answer(render(content["quiz_niche"]["text"]), reply_markup=kb)
 
 
 async def send_gift(bot: Bot, user_id: int) -> None:
@@ -268,11 +287,7 @@ async def on_ads_consent(cb: CallbackQuery) -> None:
     await cb.message.edit_reply_markup(reply_markup=None)
     await send_gift(cb.bot, cb.from_user.id)
     if yes:
-        opts = content["quiz_niche"]["options"]
-        kb = InlineKeyboardMarkup(inline_keyboard=[
-            [InlineKeyboardButton(text=v["label"], callback_data=f"niche:{k}")] for k, v in opts.items()
-        ])
-        await cb.message.answer(render(content["quiz_niche"]["text"]), reply_markup=kb)
+        await ask_niche(cb.message)
     else:
         await cb.message.answer(render(content["quiz_done"]["no_ads"]))
         user = await storage.get(cb.from_user.id)
@@ -329,6 +344,24 @@ async def on_bought(cb: CallbackQuery) -> None:
     if user and not already:
         await notify_admins(cb.bot, lead_card(user, "💰 Нажал(а) «Я уже купила»\nПроверьте оплату в Skillspace."))
     await cb.answer("🤍")
+
+
+@router.callback_query(F.data.startswith("next:"))
+async def on_next(cb: CallbackQuery) -> None:
+    """Кнопка «Не хочу ждать — пришлите сейчас»: следующее сообщение прогрева без паузы."""
+    idx = int(cb.data.split(":", 1)[1])
+    user = await storage.get(cb.from_user.id)
+    try:
+        await cb.message.edit_reply_markup(reply_markup=None)
+    except TelegramBadRequest:
+        pass
+    nxt = idx + 1
+    if not user or user["step"] != idx or nxt >= len(content.sequence) or user["bought"]:
+        await cb.answer("Уже отправила 🤍")
+        return
+    await cb.answer()
+    await send_step(cb.bot, user, nxt)
+    await storage.update(cb.from_user.id, step=nxt, next_at=schedule_after(nxt))
 
 
 @router.callback_query(F.data == "done")
@@ -432,7 +465,7 @@ async def cmd_test_sequence(message: Message) -> None:
     for i, step in enumerate(content.sequence):
         await message.answer(f"— сообщение {i + 1}: <b>{step['key']}</b>, через {step['delay_minutes']} мин —")
         text = render(step["text"], fake)
-        await message.answer(text, reply_markup=keyboard(step.get("buttons", [])), disable_web_page_preview=True)
+        await message.answer(text, reply_markup=keyboard(step.get("buttons", []), i), disable_web_page_preview=True)
         await asyncio.sleep(0.3)
 
 
