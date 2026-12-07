@@ -239,7 +239,7 @@ async def cmd_start(message: Message, command: CommandObject) -> None:
             await ask_ads_consent(message)
             return
         await send_gift(message.bot, u.id)
-        if user["ads_consent"] and not user["clients"]:
+        if not user["clients"]:
             await ask_niche(message)
         return
     kb = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text=content["consent"]["button"], callback_data="pd_yes")]])
@@ -286,12 +286,9 @@ async def on_ads_consent(cb: CallbackQuery) -> None:
     await storage.update(cb.from_user.id, ads_consent=1 if yes else 0, ads_consent_at=time.time())
     await cb.message.edit_reply_markup(reply_markup=None)
     await send_gift(cb.bot, cb.from_user.id)
-    if yes:
-        await ask_niche(cb.message)
-    else:
-        await cb.message.answer(render(content["quiz_done"]["no_ads"]))
-        user = await storage.get(cb.from_user.id)
-        await notify_admins(cb.bot, lead_card(user, "🎁 Новый подписчик (без рассылки)"))
+    # Тест — сразу после подарка, независимо от согласия на рассылку
+    await asyncio.sleep(1)
+    await ask_niche(cb.message)
     await cb.answer()
 
 
@@ -318,6 +315,14 @@ async def on_clients(cb: CallbackQuery) -> None:
     reply = content["quiz_done"].get(clients) or ""
     if reply:
         await cb.message.answer(render(reply, user))
+    if not user["ads_consent"]:
+        # Рассылку не разрешили: прогрев не запускаем
+        await cb.message.answer(render(content["quiz_done"]["no_ads"]))
+        if first_time:
+            await storage.update(cb.from_user.id, step=len(content.sequence))
+            await notify_admins(cb.bot, lead_card(await storage.get(cb.from_user.id), "🎁 Новый подписчик (без рассылки)"))
+        await cb.answer()
+        return
     if first_time and content.sequence:
         if int(content.sequence[0]["delay_minutes"]) <= 0:
             # delay_minutes: 0 — первое сообщение прогрева приходит сразу
@@ -382,6 +387,13 @@ async def cmd_course(message: Message) -> None:
 async def cmd_stop(message: Message) -> None:
     await storage.update(message.from_user.id, stopped=1, next_at=None)
     await message.answer(render(content["stop_reply"]))
+
+
+@router.message(Command("reset_me"), F.func(lambda m: m.from_user.id in ADMIN_IDS))
+async def cmd_reset_me(message: Message) -> None:
+    """Для проверки: админ стирает себя и проходит бота заново, как новый человек."""
+    await storage.delete(message.from_user.id)
+    await message.answer("Сбросила ваши данные. Нажмите /start, чтобы пройти бота как новый подписчик.")
 
 
 @router.message(Command("delete_me"))
