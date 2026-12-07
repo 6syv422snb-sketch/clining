@@ -49,7 +49,7 @@ gift:
 # Пауза перед тестом после подарка, в секундах (120 = 2 минуты, 0 = сразу)
 quiz_delay_seconds: 120
 # Пауза между ответом на тест и сообщением «о себе», в секундах
-story_pause_seconds: 5
+story_pause_seconds: 10
 
 quiz_niche:
   text: |
