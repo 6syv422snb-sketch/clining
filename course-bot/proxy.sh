@@ -8,7 +8,9 @@ KEY=/root/.ssh/tg_proxy
 
 read -r -p "IP-адрес зарубежного сервера: " IP </dev/tty
 IP=$(echo "$IP" | tr -d '[:space:]')
-[ -n "$IP" ] || { echo "IP не указан"; exit 1; }
+if ! [[ "$IP" =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}$ ]]; then
+  echo "❌ Это не IP-адрес (нужно вида 85.193.12.34). Ничего не изменено, запустите заново."; exit 1
+fi
 
 mkdir -p /root/.ssh && chmod 700 /root/.ssh
 [ -f "$KEY" ] || ssh-keygen -q -t ed25519 -N "" -f "$KEY"
