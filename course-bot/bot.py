@@ -191,7 +191,7 @@ async def send_step(bot: Bot, user, index: int) -> None:
     video_path = BASE / "media" / video if video else None
     if video_path and video_path.exists():
         # Видео: с подписью-текстом, если влезает (1024 символа), иначе видео, потом текст
-        if len(text) <= 1024:
+        if caption_len(text) <= 1024:
             await bot.send_video(user["id"], FSInputFile(video_path), caption=text, reply_markup=kb,
                                  supports_streaming=True, width=1280, height=720)
             return
@@ -199,12 +199,17 @@ async def send_step(bot: Bot, user, index: int) -> None:
         await bot.send_message(user["id"], text, reply_markup=kb, disable_web_page_preview=True)
         return
     image_path = BASE / "media" / image if image else None
-    if image_path and image_path.exists() and len(text) <= 1024:
+    if image_path and image_path.exists() and caption_len(text) <= 1024:
         await bot.send_photo(user["id"], FSInputFile(image_path), caption=text, reply_markup=kb)
     else:
         if image_path and image_path.exists():
             await bot.send_photo(user["id"], FSInputFile(image_path))
         await bot.send_message(user["id"], text, reply_markup=kb, disable_web_page_preview=True)
+
+
+def caption_len(text: str) -> int:
+    """Длина подписи так, как её считает Telegram: без HTML-тегов."""
+    return len(html.unescape(re.sub(r"<[^>]+>", "", text)))
 
 
 def schedule_after(index: int) -> float | None:
@@ -287,11 +292,26 @@ async def ask_ads_consent(message: Message) -> None:
 
 
 async def ask_niche(message: Message) -> None:
+    await send_niche(message.bot, message.chat.id)
+
+
+async def send_niche(bot: Bot, chat_id: int) -> None:
     opts = content["quiz_niche"]["options"]
     kb = InlineKeyboardMarkup(inline_keyboard=[
         [InlineKeyboardButton(text=v["label"], callback_data=f"niche:{k}")] for k, v in opts.items()
     ])
-    await message.answer(render(content["quiz_niche"]["text"]), reply_markup=kb)
+    await bot.send_message(chat_id, render(content["quiz_niche"]["text"]), reply_markup=kb)
+
+
+async def niche_later(bot: Bot, chat_id: int, delay: float) -> None:
+    """Тест через паузу после подарка (чтобы человек успел открыть PDF)."""
+    await asyncio.sleep(delay)
+    try:
+        user = await storage.get(chat_id)
+        if user and not user["niche"] and not user["clients"]:
+            await send_niche(bot, chat_id)
+    except Exception:  # noqa: BLE001
+        log.exception("Не удалось отправить тест пользователю %s", chat_id)
 
 
 async def send_gift(bot: Bot, user_id: int) -> None:
@@ -310,8 +330,12 @@ async def on_ads_consent(cb: CallbackQuery) -> None:
     await cb.message.edit_reply_markup(reply_markup=None)
     await send_gift(cb.bot, cb.from_user.id)
     # Тест — сразу после подарка, независимо от согласия на рассылку
-    await asyncio.sleep(1)
-    await ask_niche(cb.message)
+    delay = float(content.data.get("quiz_delay_seconds", 0) or 0)
+    if delay > 0:
+        asyncio.create_task(niche_later(cb.bot, cb.from_user.id, delay))
+    else:
+        await asyncio.sleep(1)
+        await ask_niche(cb.message)
     await cb.answer()
 
 
@@ -349,7 +373,7 @@ async def on_clients(cb: CallbackQuery) -> None:
     if first_time and content.sequence:
         if int(content.sequence[0]["delay_minutes"]) <= 0:
             # delay_minutes: 0 — первое сообщение прогрева приходит сразу
-            await asyncio.sleep(1.5)
+            await asyncio.sleep(float(content.data.get("story_pause_seconds", 5) or 0))
             await send_step(cb.bot, await storage.get(cb.from_user.id), 0)
             await storage.update(cb.from_user.id, step=0, next_at=schedule_after(0))
         else:
@@ -511,9 +535,8 @@ async def cmd_test_sequence(message: Message) -> None:
     fake["promo_until"] = time.time() + PROMO_HOURS * 3600
     for i, step in enumerate(content.sequence):
         await message.answer(f"— сообщение {i + 1}: <b>{step['key']}</b>, через {step['delay_minutes']} мин —")
-        text = render(step["text"], fake)
-        await message.answer(text, reply_markup=keyboard(step.get("buttons", []), i), disable_web_page_preview=True)
-        await asyncio.sleep(0.3)
+        await send_step(message.bot, fake, i)  # с картинками и видео, как увидит подписчик
+        await asyncio.sleep(0.5)
 
 
 # ---------------------------------------------------------------- переписка
