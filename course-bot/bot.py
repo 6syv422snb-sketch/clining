@@ -65,6 +65,7 @@ TZ_OFFSET = int(os.environ.get("TZ_OFFSET_HOURS", "3"))  # Москва = +3
 DB_PATH = os.environ.get("DB_PATH", str(BASE / "data" / "bot.db"))
 GIFT_FILE = BASE / "media" / os.environ.get("GIFT_FILE", "gift_6_sekund.pdf")
 TICK_SECONDS = int(os.environ.get("TICK_SECONDS", "30"))
+TG_PROXY = os.environ.get("TG_PROXY", "").strip()
 NOTIFY = os.environ.get("NOTIFY", "1") not in ("0", "no", "false", "")
 
 TZ = timezone(timedelta(hours=TZ_OFFSET))
@@ -546,15 +547,24 @@ async def main() -> None:
         raise SystemExit("Не задан BOT_TOKEN. Заполните файл .env (см. README).")
     Path(DB_PATH).parent.mkdir(parents=True, exist_ok=True)
     await storage.open()
-    bot = Bot(BOT_TOKEN, default=DefaultBotProperties(parse_mode=ParseMode.HTML))
+    session = None
+    if TG_PROXY:
+        # Если до Telegram с сервера не достучаться напрямую — через прокси (socks5:// или http://)
+        from aiogram.client.session.aiohttp import AiohttpSession
+        session = AiohttpSession(proxy=TG_PROXY)
+        log.info("Подключаюсь к Telegram через прокси")
+    bot = Bot(BOT_TOKEN, session=session, default=DefaultBotProperties(parse_mode=ParseMode.HTML))
     dp = Dispatcher()
     dp.include_router(router)
-    await bot.set_my_commands([
-        BotCommand(command="start", description="Начать и получить подарок"),
-        BotCommand(command="course", description="О курсе и оплата"),
-        BotCommand(command="stop", description="Не присылать сообщения"),
-        BotCommand(command="delete_me", description="Удалить мои данные"),
-    ])
+    try:
+        await bot.set_my_commands([
+            BotCommand(command="start", description="Начать и получить подарок"),
+            BotCommand(command="course", description="О курсе и оплата"),
+            BotCommand(command="stop", description="Не присылать сообщения"),
+            BotCommand(command="delete_me", description="Удалить мои данные"),
+        ])
+    except Exception as e:  # сеть до Telegram может моргнуть — это не повод падать
+        log.warning("Не удалось обновить меню команд: %s", e)
     task = asyncio.create_task(scheduler(bot))
     try:
         await dp.start_polling(bot)
