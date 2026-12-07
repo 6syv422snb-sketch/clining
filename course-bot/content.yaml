@@ -219,6 +219,7 @@ sequence:
 
   - key: final
     delay_minutes: 4320
+    image: final.jpg
     buttons: [pay, question]
     text: |
       Последнее сообщение о курсе, обещаю 🙂
