@@ -187,6 +187,17 @@ async def send_step(bot: Bot, user, index: int) -> None:
                 await bot.send_photo(user["id"], FSInputFile(p))
                 await asyncio.sleep(1)
         image = image[-1] if image else None
+    video = step.get("video")
+    video_path = BASE / "media" / video if video else None
+    if video_path and video_path.exists():
+        # Видео: с подписью-текстом, если влезает (1024 символа), иначе видео, потом текст
+        if len(text) <= 1024:
+            await bot.send_video(user["id"], FSInputFile(video_path), caption=text, reply_markup=kb,
+                                 supports_streaming=True, width=1280, height=720)
+            return
+        await bot.send_video(user["id"], FSInputFile(video_path), supports_streaming=True, width=1280, height=720)
+        await bot.send_message(user["id"], text, reply_markup=kb, disable_web_page_preview=True)
+        return
     image_path = BASE / "media" / image if image else None
     if image_path and image_path.exists() and len(text) <= 1024:
         await bot.send_photo(user["id"], FSInputFile(image_path), caption=text, reply_markup=kb)
