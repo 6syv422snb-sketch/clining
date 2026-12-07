@@ -99,6 +99,7 @@ def fmt_time(ts: float) -> str:
 
 def render(text: str, user=None) -> str:
     niche_who = "специалиста"
+    niche_example = "услуга / услуга / услуга / цены в Direct"
     name = "привет"
     promo_until = ""
     if user is not None:
@@ -106,11 +107,13 @@ def render(text: str, user=None) -> str:
         opts = content["quiz_niche"]["options"]
         if user["niche"] in opts:
             niche_who = opts[user["niche"]]["who"]
+            niche_example = opts[user["niche"]].get("example", niche_example)
         if user["promo_until"]:
             promo_until = fmt_time(user["promo_until"])
     values = {
         "name": name,
         "niche_who": niche_who,
+        "niche_example": niche_example,
         "price": PRICE_BASE,
         "price_base": PRICE_BASE,
         "price_pro": PRICE_PRO,
