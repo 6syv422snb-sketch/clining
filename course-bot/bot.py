@@ -375,10 +375,22 @@ async def on_next(cb: CallbackQuery) -> None:
 
 @router.callback_query(F.data == "done")
 async def on_done(cb: CallbackQuery) -> None:
+    user = await storage.get(cb.from_user.id)
     await storage.update(cb.from_user.id, done_lesson=1)
     await cb.message.edit_reply_markup(reply_markup=None)
     await cb.message.answer(render(content["done_reply"]))
     await cb.answer()
+    # done_jump у шага: после «Сделала ✅» сразу прислать указанное сообщение (например, предложение курса)
+    if not user or user["bought"] or not user["ads_consent"] or user["step"] < 0:
+        return
+    cur = content.sequence[user["step"]] if user["step"] < len(content.sequence) else {}
+    target = cur.get("done_jump")
+    keys = [s["key"] for s in content.sequence]
+    if target in keys and keys.index(target) > user["step"]:
+        idx = keys.index(target)
+        await asyncio.sleep(2)
+        await send_step(cb.bot, await storage.get(cb.from_user.id), idx)
+        await storage.update(cb.from_user.id, step=idx, next_at=schedule_after(idx))
 
 
 @router.message(Command("course"))
