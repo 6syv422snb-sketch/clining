@@ -179,6 +179,14 @@ async def send_step(bot: Bot, user, index: int) -> None:
         text = "\n".join(l for l in text.splitlines() if PROMO_CODE not in l).strip()
     kb = keyboard(step.get("buttons", []), index)
     image = step.get("image")
+    if isinstance(image, list):
+        # Несколько картинок: все, кроме последней, уходят отдельными фото перед сообщением
+        for extra in image[:-1]:
+            p = BASE / "media" / extra
+            if p.exists():
+                await bot.send_photo(user["id"], FSInputFile(p))
+                await asyncio.sleep(1)
+        image = image[-1] if image else None
     image_path = BASE / "media" / image if image else None
     if image_path and image_path.exists() and len(text) <= 1024:
         await bot.send_photo(user["id"], FSInputFile(image_path), caption=text, reply_markup=kb)
