@@ -153,6 +153,7 @@ sequence:
   - key: offer
     delay_minutes: 1440
     starts_promo: true
+    image: offer.jpg
     buttons: [pay, question, bought]
     text: |
       <b>Система записи «Метод 6 секунд»</b>
