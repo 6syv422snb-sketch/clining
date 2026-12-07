@@ -187,6 +187,17 @@ async def send_step(bot: Bot, user, index: int) -> None:
                 await bot.send_photo(user["id"], FSInputFile(p))
                 await asyncio.sleep(1)
         image = image[-1] if image else None
+    anim = step.get("animation")
+    anim_path = BASE / "media" / anim if anim else None
+    if anim_path and anim_path.exists():
+        # Анимация (зацикленное видео без звука, как GIF)
+        if caption_len(text) <= 1024:
+            await bot.send_animation(user["id"], FSInputFile(anim_path), caption=text, reply_markup=kb,
+                                     width=720, height=720)
+            return
+        await bot.send_animation(user["id"], FSInputFile(anim_path), width=720, height=720)
+        await bot.send_message(user["id"], text, reply_markup=kb, disable_web_page_preview=True)
+        return
     video = step.get("video")
     video_path = BASE / "media" / video if video else None
     if video_path and video_path.exists():
