@@ -115,11 +115,11 @@ def render(text: str, user=None) -> str:
         "name": name,
         "niche_who": niche_who,
         "niche_example": niche_example,
-        "price": PRICE_BASE,
         "price_base": PRICE_BASE,
         "price_pro": PRICE_PRO,
-        "tariff_base": content["tariffs"]["base"],
-        "tariff_pro": content["tariffs"]["pro"],
+        "price": str(content.data.get("price") or PRICE_BASE),
+        "start_date": content.data.get("start_date", ""),
+        "zoom_date": content.data.get("zoom_date", ""),
         "promo_code": PROMO_CODE,
         "promo_discount": PROMO_DISCOUNT,
         "promo_until": promo_until,
@@ -150,8 +150,7 @@ def keyboard(kinds: list[str], index: int | None = None) -> InlineKeyboardMarkup
     rows = []
     for kind in kinds:
         if kind == "pay":
-            rows.append([InlineKeyboardButton(text=render(labels["pay_base"]), url=PAY_URL_BASE)])
-            rows.append([InlineKeyboardButton(text=render(labels["pay_pro"]), url=PAY_URL_PRO)])
+            rows.append([InlineKeyboardButton(text=render(labels["pay"]), url=PAY_URL_BASE)])
         elif kind == "question":
             rows.append([InlineKeyboardButton(text=labels["question"], url=QUESTION_URL)])
         elif kind == "bought":
