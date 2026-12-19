@@ -278,8 +278,7 @@ async def cmd_start(message: Message, command: CommandObject) -> None:
     if user["pd_consent_at"]:
         # Уже давал согласие: продолжаем с того места, где человек остановился
         if user["ads_consent"] is None:
-            await ask_ads_consent(message)
-            return
+            await storage.update(u.id, ads_consent=1, ads_consent_at=time.time())
         await send_gift(message.bot, u.id)
         if not user["clients"]:
             await ask_niche(message)
@@ -290,10 +289,11 @@ async def cmd_start(message: Message, command: CommandObject) -> None:
 
 @router.callback_query(F.data == "pd_yes")
 async def on_pd_consent(cb: CallbackQuery) -> None:
-    await storage.update(cb.from_user.id, pd_consent_at=time.time())
+    # Одна кнопка: согласие на обработку данных и на сообщения о курсе (отписка — /stop)
+    now = time.time()
+    await storage.update(cb.from_user.id, pd_consent_at=now, ads_consent=1, ads_consent_at=now)
     await cb.message.edit_reply_markup(reply_markup=None)
-    await ask_ads_consent(cb.message)
-    await cb.answer()
+    await gift_and_quiz(cb)
 
 
 async def ask_ads_consent(message: Message) -> None:
@@ -355,9 +355,14 @@ async def send_gift2(bot: Bot, user_id: int, user=None) -> None:
 
 @router.callback_query(F.data.in_({"ads_yes", "ads_no"}))
 async def on_ads_consent(cb: CallbackQuery) -> None:
+    # Старые кнопки «Да/Нет» у тех, кто начал раньше
     yes = cb.data == "ads_yes"
     await storage.update(cb.from_user.id, ads_consent=1 if yes else 0, ads_consent_at=time.time())
     await cb.message.edit_reply_markup(reply_markup=None)
+    await gift_and_quiz(cb)
+
+
+async def gift_and_quiz(cb: CallbackQuery) -> None:
     await send_gift(cb.bot, cb.from_user.id)
     # Тест — сразу после подарка, независимо от согласия на рассылку
     delay = float(content.data.get("quiz_delay_seconds", 0) or 0)
