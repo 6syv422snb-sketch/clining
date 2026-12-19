@@ -52,6 +52,7 @@ BOT_TOKEN = os.environ.get("BOT_TOKEN", "")
 ADMIN_IDS = {int(x) for x in os.environ.get("ADMIN_IDS", "").replace(" ", "").split(",") if x}
 PAY_URL_BASE = os.environ.get("PAY_URL_BASE") or os.environ.get("PAY_URL", "https://skillspace.ru/")
 PAY_URL_PRO = os.environ.get("PAY_URL_PRO") or PAY_URL_BASE
+PAY_READY = PAY_URL_BASE.rstrip("/") not in ("", "https://skillspace.ru", "http://skillspace.ru")
 QUESTION_URL = os.environ.get("QUESTION_URL", "https://t.me/nmorozzzz")
 ADMIN_USERNAME = os.environ.get("ADMIN_USERNAME", "@nmorozzzz")
 POLICY_URL = os.environ.get("POLICY_URL", "")
@@ -150,7 +151,10 @@ def keyboard(kinds: list[str], index: int | None = None) -> InlineKeyboardMarkup
     rows = []
     for kind in kinds:
         if kind == "pay":
-            rows.append([InlineKeyboardButton(text=render(labels["pay"]), url=PAY_URL_BASE)])
+            if PAY_READY:
+                rows.append([InlineKeyboardButton(text=render(labels["pay"]), url=PAY_URL_BASE)])
+            else:  # ссылки на оплату ещё нет — ведём к администратору
+                rows.append([InlineKeyboardButton(text=render(labels["pay_admin"]), url=QUESTION_URL)])
         elif kind == "question":
             rows.append([InlineKeyboardButton(text=labels["question"], url=QUESTION_URL)])
         elif kind == "bought":
