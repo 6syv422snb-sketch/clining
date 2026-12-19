@@ -337,6 +337,22 @@ async def send_gift(bot: Bot, user_id: int) -> None:
         await bot.send_message(user_id, caption)
 
 
+async def send_gift2(bot: Bot, user_id: int, user=None) -> None:
+    """Второй подарок за ответы на тест: файлы из gift2.files (папка media)."""
+    g = content.data.get("gift2")
+    if not g:
+        return
+    files = [f for f in g.get("files", []) if (BASE / "media" / f["file"]).exists()]
+    try:
+        for i, f in enumerate(files):
+            cap = render(g["caption"], user) if i == len(files) - 1 else None
+            await bot.send_document(user_id, FSInputFile(BASE / "media" / f["file"], filename=f.get("name")), caption=cap)
+        if not files:
+            log.warning("Файлы второго подарка не найдены")
+    except Exception:  # noqa: BLE001
+        log.exception("Не удалось отправить второй подарок пользователю %s", user_id)
+
+
 @router.callback_query(F.data.in_({"ads_yes", "ads_no"}))
 async def on_ads_consent(cb: CallbackQuery) -> None:
     yes = cb.data == "ads_yes"
@@ -376,6 +392,8 @@ async def on_clients(cb: CallbackQuery) -> None:
     reply = content["quiz_done"].get(clients) or ""
     if reply:
         await cb.message.answer(render(reply, user))
+    if first_time:
+        await send_gift2(cb.bot, cb.from_user.id, user)
     if not user["ads_consent"]:
         # Рассылку не разрешили: прогрев не запускаем
         await cb.message.answer(render(content["quiz_done"]["no_ads"]))
