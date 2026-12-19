@@ -338,7 +338,7 @@ async def send_gift(bot: Bot, user_id: int) -> None:
 
 
 async def send_gift2(bot: Bot, user_id: int, user=None) -> None:
-    """Второй подарок сразу после чек-листа: файлы из gift2.files (папка media)."""
+    """Второй подарок за ответы на тест: файлы из gift2.files (папка media)."""
     g = content.data.get("gift2")
     if not g:
         return
@@ -364,7 +364,6 @@ async def on_ads_consent(cb: CallbackQuery) -> None:
 
 async def gift_and_quiz(cb: CallbackQuery) -> None:
     await send_gift(cb.bot, cb.from_user.id)
-    await send_gift2(cb.bot, cb.from_user.id, await storage.get(cb.from_user.id))
     # Тест — сразу после подарка, независимо от согласия на рассылку
     delay = float(content.data.get("quiz_delay_seconds", 0) or 0)
     if delay > 0:
@@ -398,6 +397,8 @@ async def on_clients(cb: CallbackQuery) -> None:
     reply = content["quiz_done"].get(clients) or ""
     if reply:
         await cb.message.answer(render(reply, user))
+    if first_time:
+        await send_gift2(cb.bot, cb.from_user.id, user)
     if not user["ads_consent"]:
         # Рассылку не разрешили: прогрев не запускаем
         await cb.message.answer(render(content["quiz_done"]["no_ads"]))
