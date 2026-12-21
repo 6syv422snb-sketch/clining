@@ -211,7 +211,7 @@ sequence:
 
   - key: last_call
     delay_minutes: 1440
-    animation: clock_start.mp4   # часы «Время почти вышло» (на анимации нарисовано «Старт 8 января»)
+    animation: clock_start.mp4   # часы «Время почти вышло» (на анимации нарисовано «Старт 11 января»)
     buttons: [pay, question]
     text: |
       {name}, напоминаю: уроки первого потока стартуют {start_date}, а {zoom_date} — наш Zoom.
@@ -236,7 +236,7 @@ meta_note: "*Instagram — продукт компании Meta Platforms Inc., 
 
 # Условия первого потока
 price: "5 900"
-start_date: "8 января"
+start_date: "11 января"
 zoom_date: "20 января"
 
 buttons:
