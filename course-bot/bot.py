@@ -279,7 +279,7 @@ async def cmd_start(message: Message, command: CommandObject) -> None:
         # Уже давал согласие: продолжаем с того места, где человек остановился
         if user["ads_consent"] is None:
             await storage.update(u.id, ads_consent=1, ads_consent_at=time.time())
-        await send_gift(message.bot, u.id)
+        await send_gift2(message.bot, u.id, user)
         if not user["clients"]:
             await ask_niche(message)
         return
@@ -363,7 +363,6 @@ async def on_ads_consent(cb: CallbackQuery) -> None:
 
 
 async def gift_and_quiz(cb: CallbackQuery) -> None:
-    await send_gift(cb.bot, cb.from_user.id)
     await send_gift2(cb.bot, cb.from_user.id, await storage.get(cb.from_user.id))
     # Тест — сразу после подарка, независимо от согласия на рассылку
     delay = float(content.data.get("quiz_delay_seconds", 0) or 0)
