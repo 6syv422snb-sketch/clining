@@ -50,7 +50,7 @@ load_env(BASE / ".env")
 
 BOT_TOKEN = os.environ.get("BOT_TOKEN", "")
 ADMIN_IDS = {int(x) for x in os.environ.get("ADMIN_IDS", "").replace(" ", "").split(",") if x}
-DEFAULT_PAY_URL = "https://53a810.skillspace.ru/l/anastasia-moroz-sistema-zapisi-metod-6-sekund-d0515f"
+DEFAULT_PAY_URL = "https://clck.su/jEAWE"
 PAY_URL_BASE = os.environ.get("PAY_URL_BASE") or os.environ.get("PAY_URL") or DEFAULT_PAY_URL
 if PAY_URL_BASE.rstrip("/") in ("https://skillspace.ru", "http://skillspace.ru"):
     PAY_URL_BASE = DEFAULT_PAY_URL  # в старом .env стоит заглушка — берём настоящую ссылку
