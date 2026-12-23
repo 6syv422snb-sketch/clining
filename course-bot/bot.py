@@ -92,6 +92,9 @@ class Content:
 content = Content(BASE / "content.yaml")
 storage = Storage(DB_PATH)
 router = Router()
+router.message.filter(F.chat.type == "private")  # в группах бот с людьми не разговаривает
+group_router = Router()  # чат заявок
+group_router.message.filter(F.chat.type.in_({"group", "supergroup"}))
 
 
 # ---------------------------------------------------------------- помощники
@@ -237,10 +240,31 @@ def schedule_after(index: int) -> float | None:
     return time.time() + int(content.sequence[nxt]["delay_minutes"]) * 60
 
 
+LEADS_FILE = Path(DB_PATH).parent / "leads_chat.txt"
+
+
+def leads_chat_id():
+    """Чат для заявок: из .env (LEADS_CHAT_ID) или привязанный командой /leads_here."""
+    v = os.environ.get("LEADS_CHAT_ID", "").strip()
+    if not v and LEADS_FILE.exists():
+        v = LEADS_FILE.read_text().strip()
+    try:
+        return int(v) if v else None
+    except ValueError:
+        return None
+
+
 async def notify_admins(bot: Bot, text: str) -> None:
-    """Уведомление админам: новая заявка, «Я уже купила», вопрос в бот."""
+    """Уведомление: новая заявка, «Я уже купила», вопрос в бот. Если есть чат заявок — туда."""
     if not NOTIFY:
         return
+    chat = leads_chat_id()
+    if chat:
+        try:
+            await bot.send_message(chat, text, disable_web_page_preview=True)
+            return
+        except Exception as e:  # бота убрали из чата — шлём админам в личку
+            log.warning("Не удалось отправить в чат заявок %s: %s", chat, e)
     for admin_id in ADMIN_IDS:
         try:
             await bot.send_message(admin_id, text, disable_web_page_preview=True)
@@ -577,6 +601,33 @@ async def cmd_test_sequence(message: Message) -> None:
         await asyncio.sleep(0.5)
 
 
+# ---------------------------------------------------------------- чат заявок
+@group_router.message(Command("leads_here"), F.func(is_admin))
+async def cmd_leads_here(message: Message) -> None:
+    LEADS_FILE.parent.mkdir(parents=True, exist_ok=True)
+    LEADS_FILE.write_text(str(message.chat.id))
+    await message.answer(
+        "✅ Готово! Теперь все заявки из бота будут приходить сюда.\n\n"
+        "Чтобы ответить человеку — ответьте (Reply) на его заявку, бот перешлёт ответ."
+    )
+
+
+@group_router.message(F.reply_to_message)
+async def group_reply(message: Message) -> None:
+    """Ответ (Reply) на заявку в чате заявок уходит человеку от имени бота."""
+    if message.chat.id != leads_chat_id():
+        return
+    src = message.reply_to_message.text or message.reply_to_message.caption or ""
+    m = re.search(r"#id(\d+)", src)
+    if not m:
+        return
+    try:
+        await message.bot.copy_message(int(m.group(1)), message.chat.id, message.message_id)
+        await message.reply("✅ Отправлено")
+    except Exception as e:
+        await message.reply(f"Не удалось отправить: {html.escape(str(e))}")
+
+
 # ---------------------------------------------------------------- переписка
 @router.message(F.func(is_admin), F.reply_to_message)
 async def admin_reply(message: Message) -> None:
@@ -648,6 +699,7 @@ async def main() -> None:
     bot = Bot(BOT_TOKEN, session=session, default=DefaultBotProperties(parse_mode=ParseMode.HTML))
     dp = Dispatcher()
     dp.include_router(router)
+    dp.include_router(group_router)
     try:
         await bot.set_my_commands([
             BotCommand(command="start", description="Начать и получить подарок"),
