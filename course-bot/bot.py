@@ -280,6 +280,37 @@ def who(user) -> str:
     return link
 
 
+async def track(bot: Bot, user_id: int, status: str) -> None:
+    """Одна карточка на человека в чате заявок: создаётся на /start и обновляется по шагам."""
+    if not NOTIFY:
+        return
+    user = await storage.get(user_id)
+    if not user:
+        return
+    text = lead_card(user, status)
+    chat = leads_chat_id()
+    if not chat:
+        # чата заявок нет — шлём в личку админам, но только важные шаги
+        if not status.startswith("👋"):
+            await notify_admins(bot, text)
+        return
+    if user["card_chat"] == chat and user["card_msg"]:
+        try:
+            await bot.edit_message_text(text, chat_id=chat, message_id=user["card_msg"], disable_web_page_preview=True)
+            return
+        except TelegramBadRequest as e:
+            if "not modified" in str(e):
+                return
+        except Exception as e:
+            log.warning("Не удалось обновить карточку %s: %s", user_id, e)
+    try:
+        m = await bot.send_message(chat, text, disable_web_page_preview=True)
+        await storage.update(user_id, card_chat=chat, card_msg=m.message_id)
+    except Exception as e:
+        log.warning("Не удалось отправить карточку в чат заявок: %s", e)
+        await notify_admins(bot, text)
+
+
 def lead_card(user, title: str) -> str:
     niche = content["quiz_niche"]["options"].get(user["niche"] or "", {}).get("label", "—")
     clients = content["quiz_clients"]["options"].get(user["clients"] or "", "—")
@@ -312,6 +343,7 @@ async def cmd_start(message: Message, command: CommandObject) -> None:
         return
     kb = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text=content["consent"]["button"], callback_data="pd_yes")]])
     await message.answer(render(content["consent"]["text"], user), reply_markup=kb, disable_web_page_preview=True)
+    await track(message.bot, u.id, "👋 Нажал(а) старт — подарки ещё не забрал(а)")
 
 
 @router.callback_query(F.data == "pd_yes")
@@ -391,6 +423,7 @@ async def on_ads_consent(cb: CallbackQuery) -> None:
 
 async def gift_and_quiz(cb: CallbackQuery) -> None:
     await send_gift2(cb.bot, cb.from_user.id, await storage.get(cb.from_user.id))
+    await track(cb.bot, cb.from_user.id, "🎁 Забрал(а) подарки — тест ещё не прошёл(а)")
     # Тест — сразу после подарка, независимо от согласия на рассылку
     delay = float(content.data.get("quiz_delay_seconds", 0) or 0)
     if delay > 0:
@@ -429,7 +462,7 @@ async def on_clients(cb: CallbackQuery) -> None:
         await cb.message.answer(render(content["quiz_done"]["no_ads"]))
         if first_time:
             await storage.update(cb.from_user.id, step=len(content.sequence))
-            await notify_admins(cb.bot, lead_card(await storage.get(cb.from_user.id), "🎁 Новый подписчик (без рассылки)"))
+            await track(cb.bot, cb.from_user.id, "📝 Прошёл(а) тест (без рассылки)")
         await cb.answer()
         return
     if first_time and content.sequence:
@@ -444,8 +477,7 @@ async def on_clients(cb: CallbackQuery) -> None:
                 next_at=time.time() + int(content.sequence[0]["delay_minutes"]) * 60,
             )
     if first_time:
-        user = await storage.get(cb.from_user.id)
-        await notify_admins(cb.bot, lead_card(user, "🎁 Новый подписчик"))
+        await track(cb.bot, cb.from_user.id, "📝 Прошёл(а) тест — идёт прогрев")
     await cb.answer()
 
 
@@ -457,6 +489,8 @@ async def on_bought(cb: CallbackQuery) -> None:
     await cb.message.answer(render(content["bought_reply"]))
     if user and not already:
         await notify_admins(cb.bot, lead_card(user, "💰 Нажал(а) «Я уже купила»\nПроверьте оплату в Skillspace."))
+        if leads_chat_id():
+            await track(cb.bot, cb.from_user.id, "💰 Нажал(а) «Я уже купила»")
     await cb.answer("🤍")
 
 

@@ -37,6 +37,12 @@ class Storage:
         self.db = await aiosqlite.connect(self.path)
         self.db.row_factory = aiosqlite.Row
         await self.db.executescript(SCHEMA)
+        # новые колонки для старых баз: карточка заявки в чате заявок
+        for col in ("card_chat INTEGER", "card_msg INTEGER"):
+            try:
+                await self.db.execute(f"ALTER TABLE users ADD COLUMN {col}")
+            except Exception:
+                pass  # колонка уже есть
         await self.db.commit()
 
     async def close(self) -> None:
