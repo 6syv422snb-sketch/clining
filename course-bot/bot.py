@@ -59,7 +59,8 @@ PAY_READY = PAY_URL_BASE.rstrip("/") not in ("", "https://skillspace.ru", "http:
 QUESTION_URL = os.environ.get("QUESTION_URL", "https://t.me/nmorozzzz")
 ADMIN_USERNAME = os.environ.get("ADMIN_USERNAME", "@nmorozzzz")
 POLICY_URL = os.environ.get("POLICY_URL", "")
-CONSENT_URL = os.environ.get("CONSENT_URL", "")
+CONSENT_URL = os.environ.get("CONSENT_URL") or "https://disk.yandex.ru/i/hkQNutrDY442kQ"
+ADS_URL = os.environ.get("ADS_URL") or "https://disk.yandex.ru/i/Fmn8Acs7U4n0TA"
 PRICE_BASE = os.environ.get("PRICE_BASE") or os.environ.get("PRICE", "4 990")
 PRICE_PRO = os.environ.get("PRICE_PRO") or "—"
 PROMO_CODE = os.environ.get("PROMO_CODE", "6SEKUND")
@@ -133,10 +134,11 @@ def render(text: str, user=None) -> str:
         "admin": ADMIN_USERNAME,
         "policy_url": POLICY_URL,
         "consent_url": CONSENT_URL,
+        "ads_url": ADS_URL,
     }
     out = text
     # Пока документы не опубликованы, строки со ссылками на них не показываем
-    for key, url in (("policy_url", POLICY_URL), ("consent_url", CONSENT_URL)):
+    for key, url in (("policy_url", POLICY_URL), ("consent_url", CONSENT_URL), ("ads_url", ADS_URL)):
         if not url:
             out = "\n".join(l for l in out.split("\n") if "{" + key + "}" not in l)
     for k, v in values.items():
