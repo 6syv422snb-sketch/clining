@@ -126,6 +126,7 @@ def render(text: str, user=None) -> str:
         "price_base": PRICE_BASE,
         "price_pro": PRICE_PRO,
         "price": str(content.data.get("price") or PRICE_BASE),
+        "price_full": str(content.data.get("price_full") or ""),
         "start_date": content.data.get("start_date", ""),
         "zoom_date": content.data.get("zoom_date", ""),
         "promo_code": PROMO_CODE,
